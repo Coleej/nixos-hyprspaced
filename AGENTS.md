@@ -406,6 +406,13 @@ Gotchas, discovered on `x1` (2026-11-13):
   no per-host manual setup is needed. It only links when the XDG profile exists, so it can never
   dangle or shadow a real legacy profile tree. If the import still fails, check the shim and
   re-run with `-v`.
+- **`opentracker login opencode` fails right after signing in ("no OpenCode session cookies found").**
+  The `__Host-console_session` cookie lands in Firefox's `cookies.sqlite-wal` and isn't checkpointed
+  into the main `cookies.sqlite` yet; kooky reads Firefox through a 2018 pure-Go SQLite driver
+  (`github.com/go-sqlite/sqlite3`) that has no WAL support, so the just-written cookie is invisible
+  (`-v` shows "Found N cookies for opencode.ai" but "missing nonempty __Host-console_session cookie").
+  Fix: quit Firefox cleanly (the WAL checkpoints on exit; the cookie is persistent, not a session
+  cookie, so it survives), then re-run `opentracker login opencode`.
 - **The plugin card shows `repository does not exist`.** DMS's update checker opens the plugin
   dir as a git repo; a Home Manager store symlink has no `.git`, so `go-git` returns
   `ErrRepositoryNotExists`. Cosmetic: the plugin is loaded and updates come from the pinned

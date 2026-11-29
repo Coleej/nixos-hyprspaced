@@ -296,6 +296,14 @@ Reverse the three edits (§3.1–3.3) and run `home-manager switch --flake .#$HO
   (`modules/home/usage-tracker.nix`) that creates that shim on demand before exec'ing the real
   CLI, so there is no per-host manual step. Run `opentracker login opencode -v` to confirm the
   detected profile.
+- **The import also fails on a *fresh* login** with the same "no OpenCode session cookies found in
+  any browser" message — even with the `~/.mozilla/firefox` shim in place. The `__Host-console_session`
+  cookie is written to Firefox's `cookies.sqlite-wal` at login time and only checkpointed into the main
+  `cookies.sqlite` later; kooky reads Firefox through a 2018 pure-Go SQLite driver
+  (`github.com/go-sqlite/sqlite3`, no WAL support), so a just-written cookie is invisible. `-v` shows
+  "Found N cookies for opencode.ai" but "missing nonempty __Host-console_session cookie". Fix: quit
+  Firefox so the WAL checkpoints (the cookie is persistent, not a session cookie, so it survives), then
+  re-run `opentracker login opencode`.
 - **Upstream churn.** OpenTrackerBar has no tags and no releases; the pinned commit is `main`
   HEAD as of 2026-11-11. Bump deliberately and re-check the manifest id stays `openTrackerBar`.
 - **Rate limits.** Codex fetches bypass opentracker's 90 s cache; the widget's default 2-minute
