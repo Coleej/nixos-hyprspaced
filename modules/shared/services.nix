@@ -18,8 +18,13 @@ in {
       alsa.enable = true;
       alsa.support32Bit = true;
       pulse.enable = true;
-      jack.enable = true;
     };
+
+    # `services.pipewire.jack.enable` is deprecated (it put pipewire's libjack
+    # on the global LD_LIBRARY_PATH). Install the pw-jack wrapper from the
+    # package's jack output instead and run JACK clients through it, e.g.
+    # `pw-jack ardour`.
+    environment.systemPackages = [pkgs.pipewire.jack];
 
     services.flatpak.enable = true;
     security.polkit.enable = true;
