@@ -7,14 +7,18 @@ Research note for two linked questions asked on 2026-11-30:
 2. Alacritty vs Ghostty — full comparison, and whether Ghostty's tabs/splits can be removed
    entirely so it behaves like a single-surface terminal.
 
-Status: **Option B in Part 2 is implemented.** `opencode-theme-poke.path` /
-`opencode-theme-poke.service` in `modules/home/dankshell.nix` watch
-`~/.config/alacritty/dank-theme.toml` and signal a running TUI after DMS rewrites it. Everything
-below is kept as the evidence and the option set; the corrections in place supersede the original
-wording (the poke command that shipped is narrower than the one first drafted here).
+Status: **Option C in Part 2 is implemented** (2026-12-01). Option B (SIGUSR2 poke) shipped first
+but does not work on opencode 2.2.5: the signal reaches the TUI's theme-refresh handler, yet the
+re-detect never queries the terminal again, so a running TUI keeps its startup mode. The shipped
+implementation is `opencode-theme-sync.path` / `opencode-theme-sync.service` in
+`modules/home/dankshell.nix`, which watch `~/.config/alacritty/dank-theme.toml` and mirror the
+DMS light/dark mode into `~/.config/opencode/cli.json` (`theme.mode`), which opencode does
+hot-reload. Everything below is kept as the evidence and the option set; the corrections in place
+supersede the original wording.
 
 Versions checked on `x1` on 2026-11-30; the corrections below and the implementation were verified
-on `amd-workstation` the same day (same opencode 2.2.5 build).
+on `amd-workstation` the same day (same opencode 2.2.5 build). The Option B failure and the
+Option C replacement were verified on `amd-workstation` on 2026-12-01.
 
 | Thing | Version |
 | --- | --- |
@@ -94,11 +98,18 @@ Core/Modern/Rich TUI, Legacy and Unicode baselines.
 `/themes` and `Ctrl+P` → Open settings → Theme do the same. Zero machinery, one keypress per
 switch. Does not automate anything.
 
-## Option B — poke the TUI with SIGUSR2 (implemented)
+## Option B — poke the TUI with SIGUSR2 (tried, does not work)
 
-SIGUSR2 triggers a full palette re-detect, which is exactly "re-run startup theming without
-restarting". The matcher matters: on 2.2.5 the TUI processes **rename their cmdline to exactly
-`opencode`**, so the obvious pattern matches nothing:
+SIGUSR2 is wired to the TUI's theme-refresh handler, so this looked like "re-run startup theming
+without restarting". It does not re-theme on 2.2.5: the handler runs
+(`clearPaletteCache()` + `getPalette()`), but the renderer never issues a new OSC 10/11 query, so
+the palette comes back unchanged and `handlePalette` re-renders with the old mode. Evidence from a
+running TUI on `amd-workstation` (2026-12-01): after `kill -USR2 <pid>` the process survives and
+`strace -f -p <pid> -e trace=read,write,ioctl` shows no `]11;?` query and no repaint; the window
+stays dark. A restart is still the only thing that re-detects at startup.
+
+The matcher detail is kept because it is still useful for diagnostics: on 2.2.5 the TUI processes
+**rename their cmdline to exactly `opencode`**, so the obvious pattern matches nothing:
 
 ```bash
 # draft pattern from the first pass -- matches no TUI process on 2.2.5:
@@ -106,60 +117,49 @@ pgrep -af '\.opencode-wrapped opencode$'   # -> nothing
 
 # what actually selects the TUI (and only the TUI):
 pgrep -af -x opencode                      # -> "opencode" per terminal
-pkill -USR2 -f -x opencode
 ```
 
 The shared backend keeps `/nix/store/.../.opencode-wrapped serve --service`, so `-f -x opencode`
 excludes it. Do **not** use an unanchored `pkill -USR2 opencode` (or any pattern that can reach the
 service): SIGUSR2's default disposition is *terminate*.
 
-Implementation (`modules/home/dankshell.nix`):
-
-- `opencode-theme-poke.path` — `PathChanged=%h/.config/alacritty/dank-theme.toml`, `WantedBy=
-  default.target`.
-- `opencode-theme-poke.service` — `Type=oneshot`, runs a `writeShellScript` helper that sleeps 1 s
-  (so Alacritty has applied the import), runs `pgrep -f -x opencode`, and signals only PIDs whose
-  `/proc/<pid>/stat` field 7 (`tty_nr`) is non-zero. No match exits 0; no running TUI is normal.
-
-Two upgrade hazards to re-check:
-
-- If a future opencode restores the wrapped cmdline, the poke silently stops matching (safe).
-- If it drops the SIGUSR2 handler *and* keeps the bare `opencode` cmdline, the poke terminates the
-  TUI. Verify with
-  `strings -a "$(readlink -f "$(command -v opencode)" | sed 's#/bin/opencode$#/bin/.opencode-wrapped#')" | grep -c sigusr2`
-  before trusting it after an upgrade.
-
-Automation sources considered:
+Automation sources considered (these still apply to Option C, which reuses the first one):
 
 - systemd user `PathChanged=` unit on `%h/.config/alacritty/dank-theme.toml` — **chosen**; direct,
   and terminal-agnostic in the sense that it tracks whatever writes the theme.
 - `gsettings monitor org.gnome.desktop.interface color-scheme` — DMS rewrites this key on every
   switch (per `AGENTS.md`), but it races the theme file write and needs a shell loop to stay alive.
 
-Note the behaviour is undocumented API surface: it is wired as the CLI's theme-refresh signal, but
-it is not in the docs and could change.
+## Option C — rewrite `theme.mode` in `cli.json` (implemented)
 
-## Option C — rewrite `theme.mode` in `cli.json`
+`cli.json` edits reload live, and `theme.mode = light|dark` re-themes the running TUI. Verified on
+2.2.5 on `amd-workstation`: writing `"theme": {"mode": "light"}` into `cli.json` flipped two
+already-running dark TUIs to light immediately, no signal or restart. The shipped hook therefore
+derives the mode from the Alacritty theme instead of poking processes:
 
-`cli.json` edits reload live, and `theme.mode = light|dark` re-themes the running TUI. A hook on
-the same event source writes:
-
-```jsonc
-{ "theme": { "mode": "light" } }
-```
+- `opencode-theme-sync.path` — `PathChanged=%h/.config/alacritty/dank-theme.toml`, `WantedBy=
+  default.target`.
+- `opencode-theme-sync.service` — `Type=oneshot`, also `WantedBy=default.target` so it re-asserts
+  the mode at login. It parses the first `background = '#rrggbb'` under `[colors.primary]` of
+  `dank-theme.toml`, computes Rec. 709 luma (`>= 128` = light, the same threshold opencode uses at
+  startup), and, only when `cli.json`'s `.theme.mode` differs, merges
+  `.theme = ((.theme // {}) + {mode: $mode})` with jq. The write goes through the existing inode
+  (`cat tmp > cli.json`) because the live-reload above was verified with an in-place write, not a
+  rename. A missing `cli.json` is left alone — opencode creates it on first run.
 
 Trade-offs:
 
 - Setting `light`/`dark` **locks** the mode (`lock = mode` in the theme store), so it no longer
-  follows the terminal. On Alacritty that costs nothing today, but it is wrong the moment the
-  terminal can tell opencode itself.
+  follows the terminal. On Alacritty that costs nothing today, and the hook re-asserts the mode on
+  every switch; it becomes wrong the moment the terminal can tell opencode itself (Option D).
 - Ownership: `~/.config/opencode/cli.json` is already app-owned on this host (Home Manager does not
   manage it; `programs.opencode.cli` is unset), so no `mutableSettings` change is needed. But
-  OpenCode 2 rewrites the whole file when settings change from the TUI, so a hook must merge
-  rather than replace and can still lose a concurrent write. Doing it through Home Manager instead
-  requires `programs.opencode.mutableSettings = true`, which moves `opencode.json` behind
-  `OPENCODE_CONFIG` — an env var this repo does not deliver to Hyprland-launched terminals, so the
-  Hermes provider would disappear. Do not take that route for theming.
+  OpenCode 2 rewrites the whole file when settings change from the TUI, so the hook merges rather
+  than replaces and can still lose a concurrent write (the switch happens at 06:00/18:00, so the
+  race is narrow). Doing it through Home Manager instead requires
+  `programs.opencode.mutableSettings = true`, which moves `opencode.json` behind `OPENCODE_CONFIG`
+  — an env var this repo does not deliver to Hyprland-launched terminals, so the Hermes provider
+  would disappear. Do not take that route for theming.
 
 ## Option D — change terminal
 
@@ -168,8 +168,9 @@ Any terminal with mode 2031 (Ghostty, Kitty, foot, WezTerm, xterm, iTerm2) makes
 
 ## Recommendation
 
-Option B is implemented for Alacritty. Option D remains an option if a terminal switch is wanted
-anyway. Option C only if a hook is preferred to a signal.
+Option C is implemented for Alacritty. Option D remains an option if a terminal switch is wanted
+anyway. Option B is dead on 2.2.5 — do not re-introduce it without first confirming that a
+SIGUSR2 produces an OSC 11 query.
 
 ---
 
@@ -372,13 +373,13 @@ the `adaptive.theme` comment.
 
 # Part 6 — Recommendation
 
-- If Alacritty is otherwise fine: **stay**, and add Option B (SIGUSR2 poke) plus optionally the
-  `theme.switch_mode` keybind. Two lines versus a stack migration. *(Done: the poke ships in
+- If Alacritty is otherwise fine: **stay**, and add the `theme.mode` hook (Option C) plus optionally
+  the `theme.switch_mode` keybind. Two lines versus a stack migration. *(Done: the sync unit ships in
   `modules/home/dankshell.nix`; the keybind is unset, so `/themes` or the TUI settings remain the
   manual path.)*
 - Switch to Ghostty only if ligatures/images/emoji are wanted, or to fix light/dark at the terminal
   layer instead of carrying a hook. Ghostty's handling is the correct one; Alacritty's is a
-  workaround. Note the opencode poke would then be unnecessary (mode 2031 replaces it), but Ghostty
+  workaround. Note the opencode hook would then be unnecessary (mode 2031 replaces it), but Ghostty
   still needs the reload mechanism described in Part 5.
 
 Open questions if the switch is pursued:
@@ -386,7 +387,7 @@ Open questions if the switch is pursued:
 1. ~~Does DMS's Ghostty template actually get enabled/generated?~~ Answered: yes — `dankcolors`
    is already written on this host.
 2. What reloads Ghostty after the theme file changes — a `PathChanged=` unit on
-   `~/.config/ghostty/themes/dankcolors`, or a SIGUSR2 poke alongside the opencode one?
+   `~/.config/ghostty/themes/dankcolors`, or its own SIGUSR2 poke alongside the opencode one?
 3. Does the `window-decoration = none` + `window-show-tab-bar = never` combination still expose a
    GTK menu on 1.4 (the 1.2 code hides the header bar when CSDs are off, but this was not tested)?
 
@@ -404,14 +405,16 @@ strings -a "$(readlink -f "$(command -v opencode)" | sed 's#/bin/opencode$#/bin/
 
 # theme refresh by signal (TUI only — never the serve process). On 2.2.5 the TUI
 # cmdline is exactly "opencode"; the draft wrapped-path pattern matches nothing.
+# Kept for diagnostics only: the signal does not re-detect on 2.2.5 (Option B).
 pgrep -af -x opencode
 pkill -USR2 -f -x opencode
 
 # the shipped unit (dankshell stack only)
-systemctl --user list-units 'opencode-theme-poke*'
-systemctl --user start opencode-theme-poke.service
-journalctl --user -u opencode-theme-poke -n 20 --no-pager
+systemctl --user list-units 'opencode-theme-sync*'
+systemctl --user start opencode-theme-sync.service
+journalctl --user -u opencode-theme-sync -n 20 --no-pager
 touch ~/.config/alacritty/dank-theme.toml   # PathChanged -> service
+jq .theme.mode ~/.config/opencode/cli.json  # what the hook asserts
 
 # Alacritty theme file DMS rewrites, and import live-reload proof
 ls -l ~/.config/alacritty/dank-theme.toml

@@ -274,16 +274,22 @@ Re-asserting either key makes the desktop fight itself and revert on every activ
 | Neovim | live (fs_event watcher re-sources on change) | `matugenTemplateNeovim` toggle + `AvengeMedia/base46` |
 | Firefox (Material Fox) | live | see below — **requires the "System theme — auto" built-in theme**; any other theme (or a Firefox Color theme) pins the scheme |
 | Alacritty | live | nothing (imports `dank-theme.toml`) |
-| opencode (TUI) | live after a `SIGUSR2` poke | `opencode-theme-poke.path` in `modules/home/dankshell.nix` — Alacritty implements no mode 2031 |
+| opencode (TUI) | live after the sync hook rewrites `cli.json` | `opencode-theme-sync.path` in `modules/home/dankshell.nix` — Alacritty implements no mode 2031 |
 
-opencode samples the terminal palette at startup and resolves it to RGB, so Alacritty's colour
-reload alone never reaches a running TUI. `opencode-theme-poke.path` watches
-`~/.config/alacritty/dank-theme.toml` and runs a oneshot that waits 1 s (Alacritty must repaint
-first) and then `kill -USR2`s processes matched by `pgrep -f -x opencode`, skipping any without a
-controlling terminal. The match is that narrow on purpose: opencode 2.2.5 rewrites the TUI cmdline
-to exactly `opencode`, while the backend stays `.opencode-wrapped serve --service` and SIGUSR2's
-default disposition is *terminate* — never widen the pattern. Re-verify the signal handler and the
-cmdline shape on opencode upgrades (`docs/dev/opencode-live-theme-and-terminal-options.md`).
+opencode resolves light/dark from the terminal palette once at startup, so Alacritty's colour
+reload alone never reaches a running TUI. SIGUSR2 is wired to a theme refresh in opencode 2.2.5,
+but that refresh does not re-query the terminal (no OSC 11 query follows the signal), so poking a
+TUI does not change its mode — that was the previous implementation and it silently did nothing.
+What does work live is `cli.json`: opencode hot-reloads it and re-themes when `theme.mode` changes.
+`opencode-theme-sync.path` watches `~/.config/alacritty/dank-theme.toml`, and its oneshot derives
+light/dark from that theme's `[colors.primary] background` luminance (Rec. 709, the same signal
+opencode samples at startup) and merges `theme.mode` into `~/.config/opencode/cli.json`. The file
+is app-owned, so the hook merges with jq, never replaces, and writes in place (truncate + rewrite)
+because opencode's watcher was verified against an in-place write, not an atomic rename. Setting
+`light`/`dark` also sets the theme store's `lock`, which is why opencode stops following the
+terminal on its own — harmless here, since the hook re-asserts the mode on every switch. The unit
+also runs at login, so it self-heals a reset `cli.json`
+(`docs/dev/opencode-live-theme-and-terminal-options.md`).
 
 ### How GTK3 gets its colours
 
