@@ -43,6 +43,10 @@
     };
     Service = {
       Type = "simple";
+      # nextcloudcmd refuses to run when the local folder is missing ("Source
+      # dir ... does not exist") and exits 1 instead of creating it, so every
+      # timer run failed before anything could sync.
+      ExecStartPre = "${pkgs.coreutils}/bin/mkdir -p %h/Nextcloud";
       ExecStart = "${pkgs.nextcloud-client}/bin/nextcloudcmd -n %h/Nextcloud https://nc.codyjohnson.xyz/";
     };
     Install.WantedBy = ["multi-user.target"];
