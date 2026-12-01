@@ -9,7 +9,10 @@
   # modules/home/packages-wsl.nix.
   #
   # settings  → ~/.config/opencode/opencode.json  ($schema auto-added)
-  # tui       → ~/.config/opencode/tui.json       (theme/keybinds live here on v1.2.15+)
+  # cli       → ~/.config/opencode/cli.json       (v2 terminal settings: theme,
+  #                                               keybinds, UI state. App-owned:
+  #                                               opencode rewrites it, so it is
+  #                                               deliberately not managed here.)
   # Secrets: use opencode's "{file:<sops path>}" substitution in settings values
   # so keys stay out of the Nix store.
   programs.opencode = {
@@ -52,8 +55,6 @@
           };
         };
       };
-    };
-    tui = {
     };
   };
 }

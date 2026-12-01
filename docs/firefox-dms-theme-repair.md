@@ -33,7 +33,7 @@ On a hyprspace host, activation already fixes two of the most common breakages:
 So first:
 
 ```bash
-sudo nixos-rebuild switch --flake .#<host>   # or: home-manager switch --flake .#<host>
+sudo nixos-rebuild switch --flake .#<host>
 ```
 
 Then **fully quit and restart Firefox** — `user.js` is only read at startup, and a running

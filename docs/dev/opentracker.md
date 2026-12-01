@@ -210,7 +210,7 @@ and that login/enablement are manual GUI/terminal steps. Keep it short.
 HOST="$(hostname)"                       # must be x1
 nix run nixpkgs#alejandra -- .           # formatting
 sudo nixos-rebuild dry-activate --flake .#$HOST   # eval/type check (or: nixos-rebuild build)
-home-manager switch --flake .#$HOST      # HM-only, no system rebuild, no session restart
+sudo nixos-rebuild switch --flake .#$HOST   # system + HM (this flake has no HM-only target)
 opentracker version                      # expect: opentracker 1.5.1
 opentracker fetch opencode-go            # expect "not configured" until login (see §5)
 opentracker fetch codex                  # expect "not configured" until login
@@ -268,7 +268,7 @@ the plugin settings.
 
 ## 7. Rollback
 
-Reverse the three edits (§3.1–3.3) and run `home-manager switch --flake .#$HOST`:
+Reverse the three edits (§3.1–3.3) and run `sudo nixos-rebuild switch --flake .#$HOST`:
 
 - `opentracker` / `codex` disappear from the user profile; the plugin symlink under
   `~/.config/dms/plugins/` is removed and the widget drops out of DMS.

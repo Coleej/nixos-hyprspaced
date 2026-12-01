@@ -10,6 +10,40 @@
   # dms flake module (imported in flake.nix for non-WSL hosts) provides the
   # programs.dank-material-shell options.
   enabled = osConfig.hyprspace.dankshell.enable or false;
+
+  # opencode's TUI does not poll the terminal for colour-scheme changes: it
+  # samples the palette once at startup (OSC 10/11), resolves it to RGB, and
+  # re-detects only on DEC mode 2031 or SIGUSR2. Alacritty implements neither
+  # notification, so a DMS light/dark switch reaches a running TUI only if it is
+  # relaunched. Poke it after DMS rewrites the Alacritty theme (which Alacritty
+  # hot-reloads) to re-run startup theming in place.
+  #
+  # Matcher: on 2.2.5 the TUI processes rename their cmdline to exactly
+  # "opencode"; the shared backend keeps ".opencode-wrapped serve --service".
+  # `-f -x` is therefore the only pattern that selects the TUI and never the
+  # backend, whose SIGUSR2 disposition is terminate. Re-check both on opencode
+  # upgrades: if the wrapped cmdline returns this stops matching (a safe no-op),
+  # but if the signal handler is dropped the poke kills the TUI. See
+  # docs/dev/opencode-live-theme-and-terminal-options.md.
+  opencodeThemePoke = pkgs.writeShellScript "opencode-theme-poke" ''
+    # Alacritty applies the rewritten import a moment after the file lands;
+    # sample the palette only once the terminal has repainted.
+    ${pkgs.coreutils}/bin/sleep 1
+
+    if pids=$(${pkgs.procps}/bin/pgrep -f -x opencode); then
+      for pid in $pids; do
+        [ -r "/proc/$pid/stat" ] || continue
+        # Field 7 of /proc/<pid>/stat is tty_nr: non-zero means the process owns
+        # a controlling terminal, i.e. it is a TUI and not a detached helper.
+        if [ "$(${pkgs.coreutils}/bin/cut -d' ' -f7 "/proc/$pid/stat")" != 0 ]; then
+          kill -USR2 "$pid"
+        fi
+      done
+    fi
+
+    # No running TUI is the normal case, not a failure.
+    exit 0
+  '';
 in {
   config = lib.mkIf enabled {
     programs.dank-material-shell = {
@@ -25,6 +59,31 @@ in {
       enableCalendarEvents = false;
       # settings/session otherwise unmanaged — tweak in the DMS GUI. The
       # light/dark schedule is the exception and is pinned below.
+    };
+
+    # opencode live theming (see opencodeThemePoke). The path unit watches the
+    # file DMS rewrites on every switch; matugen may replace it by rename, which
+    # is why a systemd path unit is used instead of an inotify script (systemd
+    # re-arms the watch after the replacement).
+    systemd.user.paths.opencode-theme-poke = {
+      Unit = {
+        Description = "Watch the DMS-generated Alacritty theme";
+      };
+      Path = {
+        PathChanged = "%h/.config/alacritty/dank-theme.toml";
+        Unit = "opencode-theme-poke.service";
+      };
+      Install.WantedBy = ["default.target"];
+    };
+
+    systemd.user.services.opencode-theme-poke = {
+      Unit = {
+        Description = "Re-detect the opencode TUI terminal palette";
+      };
+      Service = {
+        Type = "oneshot";
+        ExecStart = "${opencodeThemePoke}";
+      };
     };
 
     # Theme + gamma schedule. DMS has two independent automations (theme mode

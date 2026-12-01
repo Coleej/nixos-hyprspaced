@@ -141,8 +141,11 @@ sudo nixos-rebuild switch --flake .#$HOST
 # Build only (no switch)
 nixos-rebuild build --flake .#$HOST
 
-# Home Manager only (faster iteration, no system rebuild)
-home-manager switch --flake .#$HOST
+# There is deliberately no Home Manager-only target. HM is embedded in the
+# NixOS module (useGlobalPkgs/useUserPackages), so it activates as part of
+# `nixos-rebuild switch` (home-manager-cody.service). A standalone activation
+# would drift from the system generation until the next switch/boot; use
+# `dry-activate` or `build` above to check changes without applying them.
 ```
 
 ### Formatting / Linting
@@ -271,6 +274,16 @@ Re-asserting either key makes the desktop fight itself and revert on every activ
 | Neovim | live (fs_event watcher re-sources on change) | `matugenTemplateNeovim` toggle + `AvengeMedia/base46` |
 | Firefox (Material Fox) | live | see below — **requires the "System theme — auto" built-in theme**; any other theme (or a Firefox Color theme) pins the scheme |
 | Alacritty | live | nothing (imports `dank-theme.toml`) |
+| opencode (TUI) | live after a `SIGUSR2` poke | `opencode-theme-poke.path` in `modules/home/dankshell.nix` — Alacritty implements no mode 2031 |
+
+opencode samples the terminal palette at startup and resolves it to RGB, so Alacritty's colour
+reload alone never reaches a running TUI. `opencode-theme-poke.path` watches
+`~/.config/alacritty/dank-theme.toml` and runs a oneshot that waits 1 s (Alacritty must repaint
+first) and then `kill -USR2`s processes matched by `pgrep -f -x opencode`, skipping any without a
+controlling terminal. The match is that narrow on purpose: opencode 2.2.5 rewrites the TUI cmdline
+to exactly `opencode`, while the backend stays `.opencode-wrapped serve --service` and SIGUSR2's
+default disposition is *terminate* — never widen the pattern. Re-verify the signal handler and the
+cmdline shape on opencode upgrades (`docs/dev/opencode-live-theme-and-terminal-options.md`).
 
 ### How GTK3 gets its colours
 
