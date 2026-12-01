@@ -72,6 +72,7 @@
     desktop.enable = true;
     dev.enable = true;
     rust.enable = true;
+    extraPackages = [pkgs.chromium];
   };
 
   boot.loader.grub = {
