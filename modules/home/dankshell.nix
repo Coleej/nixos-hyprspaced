@@ -16,22 +16,37 @@
   # re-detect never queries the terminal again (strace on a running TUI shows no
   # OSC 11 query after the signal), so poking a TUI does not change its mode.
   # What *does* re-theme it live is cli.json: opencode hot-reloads that file and
-  # re-renders when theme.mode changes (verified on 2.2.5). So mirror the DMS
-  # mode into cli.json whenever DMS rewrites the Alacritty theme -- the file
-  # Alacritty hot-reloads. Light/dark is derived from that theme's background
-  # luminance, the same signal opencode samples at startup.
+  # re-renders when theme.mode changes (re-verified on 2.2.5 with a pty capture:
+  # a TUI started on mode=light repaints dark when the file is rewritten under
+  # it). So mirror the DMS mode into cli.json whenever DMS rewrites the
+  # Alacritty theme -- the file Alacritty hot-reloads. Light/dark is derived from
+  # that theme's background luminance, the same signal opencode samples at
+  # startup.
   #
   # Setting light/dark also sets the theme store's `lock`, so opencode stops
   # following the terminal on its own. That costs nothing here: Alacritty has no
   # mode 2031 anyway, and this hook re-asserts the mode on every switch.
   #
-  # cli.json is app-owned (Home Manager does not manage it): merge, never
-  # replace, and write through the existing inode (truncate + rewrite) because
-  # opencode's watcher was verified against an in-place write, not a rename.
+  # cli.json is app-owned and created lazily. OpenCode writes it only when a CLI
+  # setting changes from the TUI, or as the target of the V1 tui.json/kv.json
+  # migration -- its startup path returns without creating anything when there
+  # is nothing to migrate (verified in the 2.2.5 bundle: `cli.config.migrate`
+  # bails on `!Object.keys(w).length`). So on a host that never opened the
+  # settings dialog the file simply does not exist, and the first version of
+  # this hook, which exited early in that case, was a silent no-op from the day
+  # it shipped (x1). Bootstrap it instead, but never while a V1 tui.json/kv.json
+  # is still waiting: cli.json's existence is exactly what makes opencode skip
+  # that migration.
+  #
+  # Once it exists, merge rather than replace and write through the existing
+  # inode (truncate + rewrite) -- the live reload above was verified with an
+  # in-place write, not a rename.
   # See docs/dev/opencode-live-theme-and-terminal-options.md.
   opencodeThemeSync = pkgs.writeShellScript "opencode-theme-sync" ''
-    theme="$HOME/.config/alacritty/dank-theme.toml"
-    cli="$HOME/.config/opencode/cli.json"
+    conf="''${XDG_CONFIG_HOME:-$HOME/.config}"
+    state="''${XDG_STATE_HOME:-$HOME/.local/state}"
+    theme="$conf/alacritty/dank-theme.toml"
+    cli="$conf/opencode/cli.json"
 
     [ -r "$theme" ] || exit 0
 
@@ -61,12 +76,23 @@
     r=$((16#''${hex:0:2}))
     g=$((16#''${hex:2:2}))
     b=$((16#''${hex:4:2}))
-    # Rec. 709 luma, integer arithmetic on the 0-255 range.
-    luma=$(((2126 * r + 7152 * g + 722 * b) / 10000))
-    if [ "$luma" -ge 128 ]; then mode=light; else mode=dark; fi
+    # opentui's own background -> mode test: Rec. 601 luma
+    # ((299r + 587g + 114b) / 1000 > 128). Kept exact, scaled by 1000.
+    if [ $((299 * r + 587 * g + 114 * b)) -gt 128000 ]; then mode=light; else mode=dark; fi
 
-    # opencode creates this on first run; do not invent it.
-    [ -f "$cli" ] || exit 0
+    if [ ! -f "$cli" ]; then
+      if [ -e "$conf/opencode/tui.json" ] || [ -e "$state/opencode/kv.json" ]; then
+        exit 0
+      fi
+      ${pkgs.coreutils}/bin/mkdir -p "''${cli%/*}"
+      tmp="$cli.$$.tmp"
+      if printf '{\n  "$schema": "https://opencode.ai/v2/cli.json",\n  "theme": {\n    "mode": "%s"\n  }\n}\n' "$mode" > "$tmp" &&
+        ${pkgs.coreutils}/bin/mv -f "$tmp" "$cli"; then
+        exit 0
+      fi
+      ${pkgs.coreutils}/bin/rm -f "$tmp"
+      exit 0
+    fi
 
     current=$(${pkgs.jq}/bin/jq -r '.theme.mode // "system"' "$cli" 2>/dev/null) || exit 0
     [ "$current" = "$mode" ] && exit 0

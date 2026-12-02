@@ -282,13 +282,21 @@ but that refresh does not re-query the terminal (no OSC 11 query follows the sig
 TUI does not change its mode — that was the previous implementation and it silently did nothing.
 What does work live is `cli.json`: opencode hot-reloads it and re-themes when `theme.mode` changes.
 `opencode-theme-sync.path` watches `~/.config/alacritty/dank-theme.toml`, and its oneshot derives
-light/dark from that theme's `[colors.primary] background` luminance (Rec. 709, the same signal
-opencode samples at startup) and merges `theme.mode` into `~/.config/opencode/cli.json`. The file
-is app-owned, so the hook merges with jq, never replaces, and writes in place (truncate + rewrite)
-because opencode's watcher was verified against an in-place write, not an atomic rename. Setting
-`light`/`dark` also sets the theme store's `lock`, which is why opencode stops following the
-terminal on its own — harmless here, since the hook re-asserts the mode on every switch. The unit
-also runs at login, so it self-heals a reset `cli.json`
+light/dark from that theme's `[colors.primary] background` luminance (Rec. 601 — `299r+587g+114b >
+128000`, the exact test opentui runs at startup) and merges `theme.mode` into
+`~/.config/opencode/cli.json`.
+
+`cli.json` is app-owned and created **lazily**: opencode writes it only when a CLI setting changes
+from the TUI, or as the target of the V1 `tui.json`/`kv.json` migration, and its startup path
+creates nothing when there is nothing to migrate. On a host where the settings dialog was never
+opened the file simply does not exist — that was a silent no-op from the day the hook shipped on
+`x1`, since the original version exited early on a missing file. The hook now bootstraps it
+(unless a V1 `tui.json`/`kv.json` is still waiting, because `cli.json`'s existence is what makes
+opencode skip that migration); once it exists the hook merges with jq, never replaces, and writes
+in place (truncate + rewrite) because the live reload was verified against an in-place write, not
+an atomic rename. Setting `light`/`dark` also sets the theme store's `lock`, which is why opencode
+stops following the terminal on its own — harmless here, since the hook re-asserts the mode on
+every switch. The unit also runs at login, so it self-heals a reset or deleted `cli.json`
 (`docs/dev/opencode-live-theme-and-terminal-options.md`).
 
 ### How GTK3 gets its colours

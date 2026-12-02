@@ -16,6 +16,11 @@ DMS light/dark mode into `~/.config/opencode/cli.json` (`theme.mode`), which ope
 hot-reload. Everything below is kept as the evidence and the option set; the corrections in place
 supersede the original wording.
 
+**Follow-up (2026-12-01, evening, `x1`):** the first cut of the hook was a silent no-op on any
+host that had never opened the TUI settings dialog, because `cli.json` is created lazily and the
+hook exited when the file was absent. It now bootstraps the file (see Part 2, Option C). The live
+reload itself was re-verified on `x1` with an isolated pty capture (recipe in Part 7).
+
 Versions checked on `x1` on 2026-11-30; the corrections below and the implementation were verified
 on `amd-workstation` the same day (same opencode 2.2.5 build). The Option B failure and the
 Option C replacement were verified on `amd-workstation` on 2026-12-01.
@@ -78,9 +83,15 @@ Core/Modern/Rich TUI, Legacy and Unicode baselines.
 
 - Not DMS: it writes the Alacritty theme file on every switch (`~/.config/alacritty/dank-theme.toml`,
   currently light).
-- Not opencode config: `~/.config/opencode/cli.json` exists but is app-owned (Home Manager does not
-  manage it; `programs.opencode.cli` is unset), and it pins no `theme.mode`, so the TUI follows
-  whatever it detected at startup. That part works.
+- Not the hot-reload path: `cli.json` edits do re-theme a running TUI (re-verified 2026-12-01 on
+  `x1` with a pty capture; recipe in Part 7).
+- **But** `~/.config/opencode/cli.json` is app-owned *and* created lazily: opencode writes it only
+  when a CLI setting changes from the TUI, or as the target of the V1 `tui.json`/`kv.json`
+  migration. Its startup path creates nothing when there is nothing to migrate
+  (`cli.config.migrate` returns early on `!Object.keys(w).length` in the 2.2.5 bundle), so on a host
+  that never opened **Open settings** the file does not exist at all — which is the state `x1` was
+  in. The first shipped hook exited early on a missing file, so it was a no-op on exactly the hosts
+  that needed bootstrapping. `amd-workstation` worked only because the file already existed there.
 
 ---
 
@@ -141,11 +152,12 @@ derives the mode from the Alacritty theme instead of poking processes:
   default.target`.
 - `opencode-theme-sync.service` — `Type=oneshot`, also `WantedBy=default.target` so it re-asserts
   the mode at login. It parses the first `background = '#rrggbb'` under `[colors.primary]` of
-  `dank-theme.toml`, computes Rec. 709 luma (`>= 128` = light, the same threshold opencode uses at
-  startup), and, only when `cli.json`'s `.theme.mode` differs, merges
+  `dank-theme.toml`, computes Rec. 601 luma (`299r+587g+114b > 128000` = light, the exact test
+  opentui uses at startup), and, only when `cli.json`'s `.theme.mode` differs, merges
   `.theme = ((.theme // {}) + {mode: $mode})` with jq. The write goes through the existing inode
   (`cat tmp > cli.json`) because the live-reload above was verified with an in-place write, not a
-  rename. A missing `cli.json` is left alone — opencode creates it on first run.
+  rename. When `cli.json` does not exist yet the hook **creates** it, unless a V1
+  `tui.json`/`kv.json` still needs migrating (creating it would suppress the migration).
 
 Trade-offs:
 
@@ -415,6 +427,23 @@ systemctl --user start opencode-theme-sync.service
 journalctl --user -u opencode-theme-sync -n 20 --no-pager
 touch ~/.config/alacritty/dank-theme.toml   # PathChanged -> service
 jq .theme.mode ~/.config/opencode/cli.json  # what the hook asserts
+
+# Re-verify that a cli.json edit re-themes a RUNNING TUI, without touching the
+# working session: isolated XDG dirs, pty capture via script(1). Start on light,
+# rewrite to dark 8s in; the capture must contain light frames FIRST and dark
+# frames LAST. A single-mode capture means no reload happened (or the TUI read
+# the config after the rewrite -- rerun).
+T=/tmp/oct
+rm -rf $T; mkdir -p $T/config/opencode $T/data $T/state $T/cache
+printf '{"$schema":"https://opencode.ai/v2/cli.json","theme":{"mode":"light"}}' > $T/config/opencode/cli.json
+( sleep 8; printf '{"$schema":"https://opencode.ai/v2/cli.json","theme":{"mode":"dark"}}' > $T/config/opencode/cli.json ) &
+env -u OPENCODE -u OPENCODE_TERMINAL \
+  XDG_CONFIG_HOME=$T/config XDG_DATA_HOME=$T/data XDG_STATE_HOME=$T/state XDG_CACHE_HOME=$T/cache \
+  TERM=xterm-256color COLORTERM=truecolor \
+  timeout 16 script -qfec "opencode --standalone" $T/typescript < /dev/null > /dev/null
+wait
+# built-in theme backgrounds: light = 48;2;255;255;255, dark = 48;2;10;10;10
+grep -o '48;2;255;255;255m\|48;2;10;10;10m' $T/typescript | uniq -c
 
 # Alacritty theme file DMS rewrites, and import live-reload proof
 ls -l ~/.config/alacritty/dank-theme.toml
