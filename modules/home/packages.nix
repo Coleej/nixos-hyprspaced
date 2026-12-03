@@ -72,6 +72,7 @@ in {
     jq
     wget
     curl
+    ookla-speedtest # official Ookla CLI (unfree; hosts set allowUnfree), binary is `speedtest`
     tree
     htop
     btop

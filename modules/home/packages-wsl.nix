@@ -11,6 +11,7 @@
     [
       neovim
       wget
+      ookla-speedtest # official Ookla CLI (unfree; hosts set allowUnfree), binary is `speedtest`
       direnv
       git-lfs
       tree-sitter
