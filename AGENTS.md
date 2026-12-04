@@ -230,12 +230,25 @@ desktops; a host can override with `lib.mkForce`.
   `~/.local/state/dms/session.json` on every activation (18:00 → 06:00, `themeModeAutoMode` and
   `nightModeAutoMode` both `time`, `themeModeShareGammaSettings` true, so one clock drives the
   theme and gamma/night mode). It also seeds `isLightMode` with the mode the schedule calls for
-  *at activation time*, so a boot during the day cannot inherit the previous night's dark mode.
-  That seed is load-bearing: DMS applies both the persisted `isLightMode` and the theme.auto
-  backend state at startup, asynchronously, and the backend only pushes on *change* — so a stale
-  persisted `false` applied after the backend's `true` leaves the desktop dark until the next
-  transition with no further state to correct it (`theme.auto.getState` will already say
-  `isLight: true`). It is a merge, not `programs.dank-material-shell.session`, so DMS
+  *at activation time*, so a boot during the day does not inherit the previous night's dark mode.
+  The seed alone is not enough on DMS 2.1.2: its theme.auto backend is constructed `Enabled=false`
+  and reports `isLight=false` (dark) until the shell enables it and triggers a recompute. The shell
+  applies that stale snapshot at login, and `updateStateWithValues` only notifies subscribers on
+  *change*, so the corrected light value is never re-delivered — on x1 (2026-12-03) a 12:53 login
+  painted light, went dark 1s later, and stayed dark with `theme.auto.getState` already saying
+  `isLight: true`. The `dms-theme-reconcile` user unit therefore re-asserts the scheduled mode
+  (same 18:00 → 06:00 clock) once DMS answers, and keeps correcting for ~12s of shell uptime so a
+  late stale push is repaired. A rebuild cannot fix an already-running shell (DMS does not re-read
+  `session.json`); run `systemctl --user start dms-theme-reconcile` or `dms ipc call theme light`.
+  The unit is `WantedBy` both `graphical-session.target` (ordinary login) and `dms.service` (so a
+  manual `systemctl --user restart dms` re-triggers it), and a rebuild that changes `dms.service`
+  hits both paths in one activation — sd-switch starts the unit directly because its target is
+  already active, then separately restarts `dms.service`, which re-fires it again a few seconds
+  later via the `Wants` link (two full runs from one activation, observed on x1 2026-12-03). The
+  script debounces this with a 30s cooldown stamp in `$XDG_RUNTIME_DIR` (cleared every boot, so it
+  never suppresses a genuine later run) and logs whenever it actually has to correct a stale mode,
+  so the journal shows whether the race fired on a given login instead of needing to be inferred
+  from run duration. The hook is a merge, not `programs.dank-material-shell.session`, so DMS
   keeps ownership of the file and wallpaper/dock/history stay editable. DMS does not notice an
   external atomic replace, so after changing the hours run `systemctl --user restart dms` (or
   re-login). Location mode is

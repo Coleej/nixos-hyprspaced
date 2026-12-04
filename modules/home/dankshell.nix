@@ -1,4 +1,5 @@
 {
+  config,
   osConfig ? {},
   pkgs,
   lib,
@@ -103,6 +104,93 @@
     fi
     ${pkgs.coreutils}/bin/rm -f "$tmp"
   '';
+
+  # DMS 2.1.2's theme automation backend is constructed disabled, and
+  # updateState() falls back to the zero value while Enabled is false -- so its
+  # first state report is isLight=false (dark). ThemeAutoService applies that
+  # snapshot during login, the backend is then enabled with the 18:00 -> 06:00
+  # schedule and correctly recomputes light, but updateStateWithValues() only
+  # notifies subscribers when the state changes and the shell has already
+  # applied the stale one (x1, 2026-12-03: login at 12:53 painted light, went
+  # dark one second later, and `theme.auto.getState` then said isLight=true
+  # while `theme getMode` stayed dark; the backend never re-pushed, so it would
+  # have stayed dark until 18:00).
+  #
+  # The session.json seed in manageDmsThemeSchedule cannot prevent this: the
+  # override comes from the backend *after* the seed was applied, and DMS does
+  # not re-read session.json. Re-assert the scheduled mode once DMS answers, and
+  # keep re-asserting for a window after the shell first answers, because the
+  # stale push lands roughly a second after the shell starts.
+  dmsThemeReconcile = pkgs.writeShellScript "dms-theme-reconcile" ''
+    dms=${lib.getExe config.programs.dank-material-shell.package}
+    date=${pkgs.coreutils}/bin/date
+    sleep=${pkgs.coreutils}/bin/sleep
+
+    # Debounce double-starts. This unit is WantedBy both graphical-session.target
+    # (ordinary login) and dms.service (so a manual `systemctl --user restart
+    # dms` re-triggers it too), and a `nixos-rebuild`/`home-manager switch` that
+    # changes dms.service hits both paths in the same activation: sd-switch
+    # starts this unit directly because its target is already active, *and*
+    # separately restarts dms.service, which re-fires it again via the Wants
+    # link a few seconds later (observed on x1, 2026-12-03: two full runs,
+    # 20:52:09-21 and 20:52:25-37, from one activation). Runs are sequential,
+    # not concurrent, so systemd's own job de-duplication does not catch it --
+    # a cooldown stamp does. $XDG_RUNTIME_DIR is tmpfs and cleared every boot,
+    # which is the right lifetime here (this is a login/restart-scoped guard,
+    # not persisted state).
+    stamp="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/dms-theme-reconcile.stamp"
+    now=$("$date" +%s)
+    if [ -f "$stamp" ]; then
+      last=$(cat "$stamp" 2>/dev/null || echo 0)
+      if [ "$((now - last))" -lt 30 ]; then
+        echo "dms-theme-reconcile: skipping, last ran $((now - last))s ago" >&2
+        exit 0
+      fi
+    fi
+    echo "$now" > "$stamp"
+
+    stable=0
+    up=0
+    i=0
+    # Poll for two minutes: DMS may not answer for a while on a slow login.
+    while [ "$i" -lt 120 ]; do
+      # Recompute every pass, not once, so a login that happens to cross
+      # 18:00/06:00 follows the clock instead of fighting the transition.
+      case "$("$date" +%H)" in
+        0[6-9] | 1[0-7]) want=light ;;
+        *) want=dark ;;
+      esac
+
+      cur=$("$dms" ipc call theme getMode 2>/dev/null)
+      case "$cur" in
+        light | dark)
+          # Count only once the shell answers: that is when it has applied its
+          # seeded mode and the backend's stale push is expected to land.
+          up=$((up + 1))
+          if [ "$cur" = "$want" ]; then
+            stable=$((stable + 1))
+            # Keep watching for 12s of shell uptime even while it agrees, so a
+            # late stale push is corrected rather than accepted.
+            if [ "$stable" -ge 4 ] && [ "$up" -ge 12 ]; then
+              exit 0
+            fi
+          else
+            # A request that fails here is retried on the next pass; DMS being
+            # not-quite-ready is the only expected transient failure. Logged so
+            # the journal shows whether the race actually fired on a given
+            # login instead of having to infer it from run duration.
+            echo "dms-theme-reconcile: correcting stale mode (dms said $cur, schedule wants $want)" >&2
+            stable=0
+            "$dms" ipc call theme "$want" >/dev/null
+          fi
+          ;;
+      esac
+      i=$((i + 1))
+      "$sleep" 1
+    done
+    echo "dms-theme-reconcile: theme did not stay $want" >&2
+    exit 1
+  '';
 in {
   config = lib.mkIf enabled {
     programs.dank-material-shell = {
@@ -148,6 +236,28 @@ in {
       Install.WantedBy = ["default.target"];
     };
 
+    # Repair the DMS login-time theme race described on dmsThemeReconcile: the
+    # backend applies its stale "disabled => dark" state after the seeded mode,
+    # then never pushes the corrected light state. Wanted by the same target as
+    # dms.service (so it participates in the login transaction, ordered after
+    # it) *and* by dms.service itself, so an explicit
+    # `systemctl --user restart dms` re-runs the reconcile too -- that restart
+    # reproduces the same race.
+    systemd.user.services.dms-theme-reconcile = {
+      Unit = {
+        Description = "Re-assert the scheduled DMS light/dark mode after startup";
+        After = ["dms.service"];
+      };
+      Service = {
+        Type = "oneshot";
+        ExecStart = "${dmsThemeReconcile}";
+      };
+      Install.WantedBy = [
+        config.programs.dank-material-shell.systemd.target
+        "dms.service"
+      ];
+    };
+
     # Theme + gamma schedule. DMS has two independent automations (theme mode
     # and gamma/night mode); both are pinned to Time with shared 18:00 -> 06:00
     # hours, so one clock drives the light/dark switch and the warm tint.
@@ -163,8 +273,9 @@ in {
     # a read-only store symlink and freezes wallpaper/dock/history edits. DMS
     # keeps ownership; the schedule is simply re-asserted on each activation.
     # The hook also seeds the persisted light/dark mode to match the schedule
-    # at activation time, which is what makes a boot during the day start light
-    # instead of inheriting the previous night's mode (see below).
+    # at activation time, so a boot during the day does not inherit the previous
+    # night's mode. DMS 2.1.2's backend can still override that at login (it
+    # starts disabled and reports dark); dms-theme-reconcile below repairs that.
     home.activation.manageDmsThemeSchedule = lib.hm.dag.entryAfter ["linkGeneration"] ''
       session="$HOME/.local/state/dms/session.json"
 
@@ -176,14 +287,11 @@ in {
         printf '{"configVersion": 7}\n' > "$session"
       fi
 
-      # Seed the persisted mode with what the schedule says *now*. DMS applies
-      # SessionData.isLightMode at startup before/as well as the theme.auto
-      # backend state, and both land asynchronously -- whichever finishes last
-      # wins. Booting during the day off a session.json written last night
-      # (isLightMode=false) therefore came up dark and stayed dark until 18:00,
-      # because the backend only pushes on *change* and never re-sends the
-      # light state it already computed. Writing the current expected value
-      # makes the two agree, so the race cannot pick the wrong one.
+      # Seed the persisted mode with what the schedule says *now*, so the first
+      # paint after login matches the schedule instead of inheriting the mode
+      # from the last shutdown. DMS 2.1.2 overrides this at startup with the
+      # theme.auto backend's initial "disabled => dark" state; that race is
+      # repaired by the dms-theme-reconcile unit, not here.
       case "$(date +%H)" in
         0[6-9] | 1[0-7]) theme_light=true ;;
         *) theme_light=false ;;
