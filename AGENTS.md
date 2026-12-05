@@ -288,6 +288,7 @@ Re-asserting either key makes the desktop fight itself and revert on every activ
 | Firefox (Material Fox) | live | see below — **requires the "System theme — auto" built-in theme**; any other theme (or a Firefox Color theme) pins the scheme |
 | Alacritty | live | nothing (imports `dank-theme.toml`) |
 | opencode (TUI) | live after the sync hook rewrites `cli.json` | `opencode-theme-sync.path` in `modules/home/dankshell.nix` — Alacritty implements no mode 2031 |
+| Telegram | live | `telegram-themed` wrapper forces `QT_QPA_PLATFORMTHEME=xdgdesktopportal`; **Auto-night mode** must be on in Settings → Chat Settings |
 
 opencode resolves light/dark from the terminal palette once at startup, so Alacritty's colour
 reload alone never reaches a running TUI. SIGUSR2 is wired to a theme refresh in opencode 2.2.5,
@@ -311,6 +312,17 @@ an atomic rename. Setting `light`/`dark` also sets the theme store's `lock`, whi
 stops following the terminal on its own — harmless here, since the hook re-asserts the mode on
 every switch. The unit also runs at login, so it self-heals a reset or deleted `cli.json`
 (`docs/dev/opencode-live-theme-and-terminal-options.md`).
+
+Telegram's Auto-night mode follows `QStyleHints::colorScheme()`, not gsettings directly. On
+Hyprland Qt picks the generic platform theme, whose scheme is `Unknown`, and Telegram's own
+pre-Qt-6.5 portal watcher is compiled out in the 7.x build — so the setting never saw a DMS
+switch. `modules/home/packages.nix` wraps Telegram with
+`QT_QPA_PLATFORMTHEME=xdgdesktopportal`: that platform theme reads
+`org.freedesktop.appearance color-scheme` (the portal maps it from the same
+`org.gnome.desktop.interface color-scheme` key DMS writes) and emits
+`QStyleHints::colorSchemeChanged` on each change. Telegram then toggles between its day and
+night themes live. The preference itself lives in Telegram's encrypted `tdata`, so the Nix
+wrapper can only supply the signal — Auto-night mode still has to be on in the GUI.
 
 ### How GTK3 gets its colours
 
@@ -336,7 +348,7 @@ after a switch.
 
 ### Per-host setup that does NOT come from Nix
 
-Three steps are machine-local and must be repeated on each new host. Nothing here is
+Four steps are machine-local and must be repeated on each new host. Nothing here is
 managed by the flake, and DMS settings in particular are per-machine:
 
 1. **DMS → Settings → Theme & Colors → Apply GTK Colors.** Installs `pkgs.adw-gtk3` via
@@ -367,6 +379,10 @@ managed by the flake, and DMS settings in particular are per-machine:
    The symlink matters: `configs/firefox/user.js` (installed automatically into the default
    profile by the `installFirefoxMaterialFox` activation hook) only sets prefs. Without the
    extracted assets there is no Material Fox theme at all.
+4. **Telegram → Settings → Chat Settings → Auto-night mode → On.** The Nix wrapper only
+   supplies the system colour-scheme signal; the follow-the-system preference lives in
+   Telegram's encrypted `tdata`. It defaults to on, so verify it after a fresh install or if
+   Telegram stops switching.
 
 ### Firefox profile gotchas
 

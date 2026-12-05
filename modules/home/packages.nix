@@ -39,6 +39,20 @@
     '';
   };
 
+  # Telegram's Auto-night mode follows the system colour scheme, but only if Qt
+  # reports one. On Hyprland Qt falls back to the generic platform theme, whose
+  # QStyleHints::colorScheme() is Unknown, and Telegram's own portal watcher is
+  # compiled out on Qt >= 6.5 (released in 7.0.2), so the setting never sees a
+  # DMS switch. The portal-backed xdgdesktopportal theme reads
+  # org.freedesktop.appearance color-scheme -- which DMS drives through
+  # org.gnome.desktop.interface -- and emits QStyleHints::colorSchemeChanged
+  # when it changes. Needs Settings -> Chat Settings -> Auto-night mode on.
+  telegram-themed = pkgs.telegram-desktop.overrideAttrs (old: {
+    qtWrapperArgs =
+      (old.qtWrapperArgs or [])
+      ++ ["--set" "QT_QPA_PLATFORMTHEME" "xdgdesktopportal"];
+  });
+
   # Firefox with a locked pref so Firefox Sync can never change the active
   # theme. Sync syncs extensions.activeThemeID and, on an incoming value,
   # enables that built-in theme (services-sync/engines/prefs.sys.mjs
@@ -87,7 +101,7 @@ in {
     xclip
     firefox-locked
     tree-sitter
-    telegram-desktop
+    telegram-themed # portal platform theme, see let block above
     whosthere
     dig
     remmina
