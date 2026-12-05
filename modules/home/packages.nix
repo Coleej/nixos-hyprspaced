@@ -93,6 +93,7 @@ in {
     fastfetch
     direnv
     gh
+    forgejo-cli # fj
     cups-pk-helper
     uv
     newsboat

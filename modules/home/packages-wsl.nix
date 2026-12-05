@@ -14,6 +14,7 @@
       ookla-speedtest # official Ookla CLI (unfree; hosts set allowUnfree), binary is `speedtest`
       direnv
       git-lfs
+      forgejo-cli # fj
       tree-sitter
       dig
       ffmpeg
