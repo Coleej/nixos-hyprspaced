@@ -39,6 +39,14 @@
       url = "github:duxlabs-dev/dux-shell/stable";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # Upstream release, not nixpkgs: the packaged bootvine is 0.1.5 and kmscon
+    # support only arrived in 0.1.6. The v0.2.0 module carries its own
+    # `disabledModules` for services/system/bootvine.nix, so importing it
+    # replaces the nixpkgs one rather than colliding with it.
+    bootvine = {
+      url = "git+https://codeberg.org/wvhulle/bootvine?rev=1859abddbea460686ce12e84581a3ef2116190fe";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   # `inputs@` binds the whole input set alongside the individual names, so
@@ -57,6 +65,7 @@
     claude-code-nix,
     qmd,
     dms,
+    bootvine,
     ...
   }: let
     hosts = {
@@ -112,6 +121,7 @@
             sops-nix.nixosModules.sops
           ]
           ++ nixpkgs.lib.optional isWsl nixos-wsl.nixosModules.default
+          ++ nixpkgs.lib.optional (!isWsl) bootvine.nixosModules.default
           ++ [
             {
               home-manager.useGlobalPkgs = true;

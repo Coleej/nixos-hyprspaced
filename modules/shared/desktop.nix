@@ -79,6 +79,28 @@ in {
     };
     users.groups.greeter = {};
 
+    # Live dependency tree of boot jobs, from the systemd initrd through stage 2
+    # and shutdown, drawn on its own tty12. It hands the console back when greetd
+    # switches to tty1, so the two never compete for a VT. Uses the upstream
+    # v0.2.0 module (see flake.nix) because the nixpkgs 0.1.5 predates kmscon;
+    # `sudo bootvine health` after a boot confirms it attached in both phases.
+    services.bootvine = {
+      enable = true;
+      # kmscon for bootvine only: the text logins and greetd stay on the kernel
+      # console, so tty1 is untouched.
+      kmscon.enable = true;
+    };
+
+    # kmscon draws bootvine with the regular/bold files of this family, and the
+    # module copies exactly those into the initrd. It must be the Nerd Font
+    # family, not the base font, or the icons and round spinner fall back to
+    # ASCII. Installed through hyprspace.desktop.fonts.enable.
+    services.kmscon.config.font-name = "FiraCode Nerd Font Mono";
+
+    # bootvine only takes the console once it starts. Without this the kernel
+    # scrolls several screens of messages first and the tree appears late.
+    boot.consoleLogLevel = 3;
+
     xdg.portal = {
       enable = true;
       xdgOpenUsePortal = true;
