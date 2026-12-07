@@ -37,14 +37,6 @@
       url = "github:AvengeMedia/DankMaterialShell/stable";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    # NOTE: still not following nixpkgs. The original reason no longer applies:
-    # hermes-agent's desktop.nix used to pin an `electronHeaders` sha256 against
-    # the electron version of its own locked nixpkgs. As of rev 0670ba45240b that
-    # fetchurl is gone -- node-pty now builds against nixpkgs' own
-    # `electron.headers`, which is version-locked to `electron` and needs no
-    # hand-pinned hash. Following is therefore *possible* now, but is untested
-    # against its python/uv2nix pins, so this stays as-is until someone tries it.
-    hermes-agent.url = "github:NousResearch/hermes-agent";
   };
 
   # `inputs@` binds the whole input set alongside the individual names, so
@@ -63,7 +55,6 @@
     claude-code-nix,
     qmd,
     dms,
-    hermes-agent,
     ...
   }: let
     hosts = {
@@ -131,8 +122,7 @@
                     qmd.homeModules.default
                   ]
                   ++ nixpkgs.lib.optional (!isWsl) hypr-binds.homeManagerModules.x86_64-linux.default
-                  ++ nixpkgs.lib.optional (!isWsl) dms.homeModules.dank-material-shell
-                  ++ nixpkgs.lib.optional (!isWsl) hermes-agent.homeManagerModules.default;
+                  ++ nixpkgs.lib.optional (!isWsl) dms.homeModules.dank-material-shell;
                 _module.args = {
                   inherit self;
                   hostName = hostName;
