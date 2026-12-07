@@ -33,8 +33,10 @@
       url = "github:tobi/qmd";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # Renamed upstream: AvengeMedia/DankMaterialShell -> duxlabs-dev/dux-shell.
+    # GitHub still redirects the old name, but only until it doesn't.
     dms = {
-      url = "github:AvengeMedia/DankMaterialShell/stable";
+      url = "github:duxlabs-dev/dux-shell/stable";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
