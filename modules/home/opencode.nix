@@ -1,8 +1,4 @@
-{
-  config,
-  pkgs,
-  ...
-}: {
+{config, ...}: {
   # opencode AI coding agent — shared by all hosts (desktop + WSL).
   # programs.opencode.enable installs the package via home.packages, so the
   # package is intentionally NOT listed in modules/shared/packages.nix or
@@ -17,16 +13,6 @@
   # so keys stay out of the Nix store.
   programs.opencode = {
     enable = true;
-    # nixpkgs unstable ships opencode v2. The override pins the node_modules
-    # FOD hash: nixos-unstable's 2.2.5 carries a stale hash, already fixed on
-    # nixpkgs master with the per-platform outputHash below (this value is
-    # master's Linux hash). Drop the override once nixos-unstable advances
-    # past that fix.
-    package = pkgs.opencode.overrideAttrs (old: {
-      node_modules = old.node_modules.overrideAttrs (_: {
-        outputHash = "sha256-prx9dX7kUvs/E3zopkaPk5LXh3xJAy5sZeum/W8L7cA=";
-      });
-    });
     settings = {
       provider = {
         hermes = {
