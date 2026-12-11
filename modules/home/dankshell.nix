@@ -238,11 +238,17 @@ in {
 
     # Repair the DMS login-time theme race described on dmsThemeReconcile: the
     # backend applies its stale "disabled => dark" state after the seeded mode,
-    # then never pushes the corrected light state. Wanted by the same target as
-    # dms.service (so it participates in the login transaction, ordered after
-    # it) *and* by dms.service itself, so an explicit
-    # `systemctl --user restart dms` re-runs the reconcile too -- that restart
-    # reproduces the same race.
+    # then never pushes the corrected light state.
+    #
+    # Wanted only by dms.service -- never directly by graphical-session.target.
+    # A target waits for everything it wants, and this unit is After=dms.service,
+    # which is itself After=graphical-session.target. Adding it to the target
+    # closes a loop (target -> reconcile -> dms -> target); systemd breaks the
+    # cycle by deleting dms.service/start, so DMS never launched at login (x1,
+    # 2026-12-11). WantedBy=dms.service still gives both entry points: an
+    # ordinary login starts the target, which starts dms, which pulls this in
+    # after it; `systemctl --user restart dms` re-fires it via the same Wants
+    # link, which is what repairs the race that restart reproduces.
     systemd.user.services.dms-theme-reconcile = {
       Unit = {
         Description = "Re-assert the scheduled DMS light/dark mode after startup";
@@ -252,10 +258,7 @@ in {
         Type = "oneshot";
         ExecStart = "${dmsThemeReconcile}";
       };
-      Install.WantedBy = [
-        config.programs.dank-material-shell.systemd.target
-        "dms.service"
-      ];
+      Install.WantedBy = ["dms.service"];
     };
 
     # Theme + gamma schedule. DMS has two independent automations (theme mode

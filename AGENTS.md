@@ -240,15 +240,16 @@ desktops; a host can override with `lib.mkForce`.
   (same 18:00 → 06:00 clock) once DMS answers, and keeps correcting for ~12s of shell uptime so a
   late stale push is repaired. A rebuild cannot fix an already-running shell (DMS does not re-read
   `session.json`); run `systemctl --user start dms-theme-reconcile` or `dms ipc call theme light`.
-  The unit is `WantedBy` both `graphical-session.target` (ordinary login) and `dms.service` (so a
-  manual `systemctl --user restart dms` re-triggers it), and a rebuild that changes `dms.service`
-  hits both paths in one activation — sd-switch starts the unit directly because its target is
-  already active, then separately restarts `dms.service`, which re-fires it again a few seconds
-  later via the `Wants` link (two full runs from one activation, observed on x1 2026-12-03). The
-  script debounces this with a 30s cooldown stamp in `$XDG_RUNTIME_DIR` (cleared every boot, so it
-  never suppresses a genuine later run) and logs whenever it actually has to correct a stale mode,
-  so the journal shows whether the race fired on a given login instead of needing to be inferred
-  from run duration. The hook is a merge, not `programs.dank-material-shell.session`, so DMS
+  The unit is `WantedBy` `dms.service` **only** — never `graphical-session.target` directly. Login
+  still reaches it: the target starts `dms.service`, which wants the reconcile unit and is ordered
+  before it (the unit needs `After=dms.service`), and a manual `systemctl --user restart dms`
+  re-fires it through the same link. Adding the target as a second `WantedBy` closes an ordering
+  loop (target → reconcile → dms → target) because targets wait for everything they want; systemd
+  resolved it by deleting `dms.service/start`, so DMS did not launch at login at all (x1,
+  2026-12-11). The script debounces duplicate runs with a 30s cooldown stamp in
+  `$XDG_RUNTIME_DIR` (cleared every boot, so it never suppresses a genuine later run) and logs
+  whenever it actually has to correct a stale mode, so the journal shows whether the race fired on
+  a given login instead of needing to be inferred from run duration. The hook is a merge, not `programs.dank-material-shell.session`, so DMS
   keeps ownership of the file and wallpaper/dock/history stay editable. DMS does not notice an
   external atomic replace, so after changing the hours run `systemctl --user restart dms` (or
   re-login). Location mode is
