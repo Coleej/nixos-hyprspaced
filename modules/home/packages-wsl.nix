@@ -25,6 +25,7 @@
       nixd
       nixfmt
       tre-command
+      libredwg # dwg2dxf / dwgread: convert AutoCAD DWG (incl. R2018) to DXF for ezdxf/GDAL
     ]
     ++ [claudeCodePackage];
 }
