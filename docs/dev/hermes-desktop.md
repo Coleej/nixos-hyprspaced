@@ -46,22 +46,22 @@ Plan for installing Hermes Desktop from upstream's flake on `amd-workstation` an
 
 2. Migrate the VM backend config in `modules/hermes-agent.nix`:
 
-   - Replace the legacy `backend = { mode = "dashboard"; ... }` (`:9119`)
-     with `backend.mode = "none"` and the current gateway Webapp:
+   - The VM repo's newer upstream commits already moved Desktop/Webapp onto
+     the gateway listener (`backend.mode = "none"` + `settings.webapp`) and
+     kept port `9119` so existing Desktop connections/bookmarks still work:
 
      ```nix
      settings.webapp = {
        enabled = true;
-       host = "0.0.0.0";
-       port = 9120;
+       host = "100.70.193.47";
+       port = 9119;
+       public_url = "http://hermes.allosaurus-cod.ts.net:9119";
      };
      ```
 
      Tailscale-only exposure remains enforced by the VM firewall and the
      Webapp auth gate.
 
-   - Remove obsolete `dashboard.public_url`; optionally set
-     `webapp.public_url` if MagicDNS host access is needed.
    - Keep the existing basic-auth env vars from the `hermes/env` sops secret.
    - Leave the `:8642` API server setup untouched for opencode.
 
@@ -73,7 +73,7 @@ Plan for installing Hermes Desktop from upstream's flake on `amd-workstation` an
    ```
 
    Verify the new `hermes --version`, active `hermes-agent`, removed
-   `hermes-backend`, `:9120/api/status` reporting `auth_required: true` and
+   `hermes-backend`, `:9119/api/status` reporting `auth_required: true` and
    `auth_providers: ["basic"]`, and `:8642` still working.
 
 ## Connect Hermes Desktop interactively
@@ -84,7 +84,7 @@ On `amd-workstation` and later `x1`:
 2. Open **Settings → Machines → Saved connections → Add connection**.
 3. Choose **Remote machine**:
    - **Name:** `hermes`
-   - **Machine URL:** `http://100.70.193.47:9120` (or the MagicDNS URL)
+   - **Machine URL:** `http://100.70.193.47:9119` (or `http://hermes.allosaurus-cod.ts.net:9119`)
    - **Authentication:** **Sign in**
 4. Sign in with the VM's existing basic-auth username/password.
 5. Click **Test** (expect "Reachable"), then **Save connection**. Optionally
