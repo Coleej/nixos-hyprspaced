@@ -47,6 +47,9 @@
       url = "git+https://codeberg.org/wvhulle/bootvine?rev=1859abddbea460686ce12e84581a3ef2116190fe";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # Hermes Desktop. Deliberately not following nixpkgs: upstream builds its
+    # uv2nix/pnpm packages against its own locked inputs.
+    hermes-agent.url = "github:NousResearch/hermes-agent";
   };
 
   # `inputs@` binds the whole input set alongside the individual names, so
@@ -66,6 +69,7 @@
     qmd,
     dms,
     bootvine,
+    hermes-agent,
     ...
   }: let
     hosts = {
@@ -79,6 +83,7 @@
         };
       };
       amd-workstation = {
+        hermesDesktop = true;
         user = {
           name = "cody";
           group = "users";
@@ -88,6 +93,7 @@
         };
       };
       x1 = {
+        hermesDesktop = true;
         user = {
           name = "cody";
           group = "users";
@@ -134,7 +140,9 @@
                     qmd.homeModules.default
                   ]
                   ++ nixpkgs.lib.optional (!isWsl) hypr-binds.homeManagerModules.x86_64-linux.default
-                  ++ nixpkgs.lib.optional (!isWsl) dms.homeModules.dank-material-shell;
+                  ++ nixpkgs.lib.optional (!isWsl) dms.homeModules.dank-material-shell
+                  ++ nixpkgs.lib.optional (hostData.hermesDesktop or false) hermes-agent.homeManagerModules.default
+                  ++ nixpkgs.lib.optional (hostData.hermesDesktop or false) ./modules/home/hermes.nix;
                 _module.args = {
                   inherit self;
                   hostName = hostName;
