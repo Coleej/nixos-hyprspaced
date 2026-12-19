@@ -17,15 +17,18 @@
   # Zen / Codex / Claude). Build + hashes verified in docs/dev/opentracker.md.
   opentrackerCli = pkgs.buildGoModule rec {
     pname = "opentracker";
-    version = "1.5.1";
+    version = "1.6.2";
     src = pkgs.fetchFromGitHub {
       owner = "wsmajt";
       repo = "opentracker";
       rev = "v${version}";
-      hash = "sha256-uhEY8V0utfMOFZbU/hW9rSw/LIGFOEUiE5OgsVz1lL4=";
+      hash = "sha256-m9UZx98slk5vaU7ijq8BXme6EnH9CoPyoeAliMsAPb8=";
     };
     vendorHash = "sha256-h2KZAB3pYdJAPotdj7YxF9P39EEk5OyCef2Esq2SWBA=";
     ldflags = ["-s" "-w" "-X" "main.version=${version}"];
+    # The history store's unix tests require "/" to be owned by root, but the
+    # Nix sandbox runs with "/" mapped to uid 65534 (nobody). Real hosts pass.
+    doCheck = false;
   };
 
   # opentracker imports the OpenCode console cookie through kooky v0.2.9, whose
@@ -65,8 +68,8 @@
           src = pkgs.fetchFromGitHub {
             owner = "wsmajt";
             repo = "OpenTrackerBar";
-            rev = "a2fcb5c0e788185ac2d2828e4ed42de78c87073d";
-            hash = "sha256-2yI30jIWn2fdiTU8LkQO2AzbJEBXn/iF8x4vOmuAE+E=";
+            rev = "26ce7e57913a5f2f4d72c0b401509302e4b9b51d";
+            hash = "sha256-4d57PY4kUWN97WJdtikMNAIzo8qWex/DnSo/6flNbdU=";
           };
         };
       };

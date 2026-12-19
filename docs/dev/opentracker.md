@@ -261,8 +261,13 @@ the plugin settings.
 
 | Component | Revision | Hash |
 | --- | --- | --- |
-| opentracker | tag `v1.5.1` (`1517b7300c2d4c185e98e686a2c8673dc9994085`) | `sha256-uhEY8V0utfMOFZbU/hW9rSw/LIGFOEUiE5OgsVz1lL4=` (src), `sha256-h2KZAB3pYdJAPotdj7YxF9P39EEk5OyCef2Esq2SWBA=` (vendor) |
-| OpenTrackerBar | commit `a2fcb5c0e788185ac2d2828e4ed42de78c87073d` (plugin 1.4.0) | `sha256-2yI30jIWn2fdiTU8LkQO2AzbJEBXn/iF8x4vOmuAE+E=` |
+| opentracker | tag `v1.6.2` (`e28b7bf2118a85c9c6bf4c6aaaa531f064deee12`) | `sha256-m9UZx98slk5vaU7ijq8BXme6EnH9CoPyoeAliMsAPb8=` (src), `sha256-h2KZAB3pYdJAPotdj7YxF9P39EEk5OyCef2Esq2SWBA=` (vendor) |
+| OpenTrackerBar | commit `26ce7e57913a5f2f4d72c0b401509302e4b9b51d` (plugin 1.6.1) | `sha256-4d57PY4kUWN97WJdtikMNAIzo8qWex/DnSo/6flNbdU=` |
+
+`v1.6.2` still pins `kooky v0.2.9` and its Firefox fallback still scans only `~/.mozilla/firefox`,
+so the `~/.mozilla/firefox` symlink wrapper described in §8 remains required. Its history-store
+tests assert `/` is owned by root, which fails in the Nix sandbox (`/` is uid 65534 there), so the
+package sets `doCheck = false`; the same checks pass on a real host.
 
 ---
 
@@ -305,6 +310,7 @@ Reverse the three edits (§3.1–3.3) and run `sudo nixos-rebuild switch --flake
   Firefox so the WAL checkpoints (the cookie is persistent, not a session cookie, so it survives), then
   re-run `opentracker login opencode`.
 - **Upstream churn.** OpenTrackerBar has no tags and no releases; the pinned commit is `main`
-  HEAD as of 2026-11-11. Bump deliberately and re-check the manifest id stays `openTrackerBar`.
+  HEAD as of 2026-12-18 (plugin 1.6.1). Bump deliberately and re-check the manifest id stays
+  `openTrackerBar`. The CLI side is tagged; current pin is `v1.6.2` (2026-12-04).
 - **Rate limits.** Codex fetches bypass opentracker's 90 s cache; the widget's default 2-minute
   interval is upstream's default but is the main tunable.
