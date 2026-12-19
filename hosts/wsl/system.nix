@@ -9,7 +9,10 @@
   # This host does not import modules/shared's desktop stack (hyprland/waybar/
   # desktop/gaming); it is headless and terminal-only. It does import
   # packages.nix directly for the shared dev toolchain (gnumake, cmake, etc.).
-  imports = [../../modules/shared/packages.nix];
+  imports = [
+    ../../modules/shared/packages.nix
+    ../../modules/shared/opencode-client.nix
+  ];
 
   hyprspace.packages = {
     enable = true;

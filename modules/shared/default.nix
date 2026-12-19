@@ -32,6 +32,7 @@ in {
     ./gaming.nix
     ./android.nix
     ./dankshell.nix
+    ./opencode-client.nix
   ];
 
   config = lib.mkIf cfg.enable {
